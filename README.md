@@ -62,7 +62,7 @@ Lathe also runs as a desktop app: an Electron shell around the web app and its s
 
 ## Contributing
 
-Contributions are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) first: every commit is signed off (DCO), each change is one branch and lands as one squash commit with a typed title, `scripts/ci.sh` runs the checks, and spec records change only through Lathe's commands. Report security problems privately, as [SECURITY.md](SECURITY.md) says. Everyone taking part follows the [Code of Conduct](CODE_OF_CONDUCT.md).
+Contributions are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) first: each change is one work item on its own branch, `wi/<work item id>`, every commit names the work item and is signed off (DCO), each lands as one squash commit with a typed title, `scripts/ci.sh` runs the checks whose signed pass CI requires, and spec records change only through Lathe's commands. Report security problems privately, as [SECURITY.md](SECURITY.md) says. Everyone taking part follows the [Code of Conduct](CODE_OF_CONDUCT.md).
 
 On main, [release-please](.github/workflows/release-please.yml) keeps a release PR open with the next version and `CHANGELOG.md`; merging it tags the release and publishes it on GitHub.
 

@@ -1,74 +1,34 @@
-# The merge gate (scripts/ci.sh: types, knip, every package's unit tests and lathe check) on every pull request and
-# every push to main, and the browser batch (scripts/ci.sh --browser) on pushes to main or when run by hand on a
-# branch, never as a merge gate. The batch keeps its logs and failures' traces as an artifact.
-# Safe for forks: it runs on pull_request (not pull_request_target), reads only, and uses no secrets.
+# Verify batch: CI's one check, `signed-pass`, the only check main's ruleset requires. It runs when a work item's branch
+# (wi/<work item id>) or a merge batch's branch (batch/<batch id>) is pushed, and by hand, and checks that the head's
+# tree has a signed pass (scripts/check-attestation.sh): the local checks in sdlc.yaml (scripts/ci.sh: commits, types,
+# knip, every package's unit tests and lathe check) ran on that exact tree and passed. They do not run here again.
+# The browser batch is not here: it runs nightly, on each release and by hand (e2e.yml), never per batch and never as a
+# gate.
+# Safe for forks: only a push to this repo or a run by hand starts it, and it uses no secret. It reads the attestations
+# with the job's GitHub OIDC token (id-token: write) and verifies them offline against the signers' published public keys.
 name: ci
 
 on:
-  pull_request:
   push:
-    branches: [main]
+    branches: ['wi/**', 'batch/**']
   workflow_dispatch:
 
 permissions:
   contents: read
+  id-token: write
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: true
 
 jobs:
-  gate:
+  signed-pass:
     runs-on: ubuntu-latest
+    timeout-minutes: 3
     steps:
       # actions/checkout v7.0.1, pinned by commit.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      # actions/setup-node v7.1.0, pinned by commit.
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
-        with:
-          node-version-file: .nvmrc
-          cache: npm
-          cache-dependency-path: |
-            lathe/package-lock.json
-            app/package-lock.json
-            desktop/package-lock.json
-            examples/tool-library/package-lock.json
-      - run: scripts/ci.sh
-      - if: always()
-        run: cat ci-result.md >> "$GITHUB_STEP_SUMMARY"
-
-  browser:
-    if: github.event_name != 'pull_request'
-    runs-on: ubuntu-latest
-    steps:
-      # actions/checkout v7.0.1, pinned by commit.
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-      # actions/setup-node v7.1.0, pinned by commit.
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
-        with:
-          node-version-file: .nvmrc
-          cache: npm
-          cache-dependency-path: |
-            lathe/package-lock.json
-            app/package-lock.json
-            desktop/package-lock.json
-            examples/tool-library/package-lock.json
-      - run: scripts/ci.sh --browser
-      - if: always()
-        run: cat ci-result.md >> "$GITHUB_STEP_SUMMARY"
-      # actions/upload-artifact v7.0.2, pinned by commit.
-      - if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          name: browser-batch
-          retention-days: 14
-          if-no-files-found: ignore
-          path: |
-            ci-logs/
-            app/stability/results/
-            app/a11y/results/
-            app/mobile/results/
+      - run: scripts/check-attestation.sh "$GITHUB_SHA" | tee -a "$GITHUB_STEP_SUMMARY"; exit "${PIPESTATUS[0]}"
+        shell: bash

@@ -1,0 +1,65 @@
+# The work item lifecycle's settings for this repo (schema sdlc.settings/1): who works on it, whether it has review, where
+# its local checks run, the checks a signed pass attests, and where its end-to-end suite and nightly full run live.
+# Each check is a mode of scripts/ci.sh, the one definition of every step, so nothing is defined twice:
+# `scripts/ci.sh --only "<step>"` runs one step, and `scripts/ci.sh` alone runs them all.
+# The branch (wi/<work item id>) and the commit trailer (Work-Item: <id>) are fixed by the commit contract, not set here.
+schema: sdlc.settings/1
+repo: jared4robertson/lathe
+# PLACEHOLDER: the work tracker has no Lathe project yet; replace with its project ID once it exists.
+project: 00000000-0000-0000-0000-000000000000
+engineer: lathe
+review: required
+reviewer: lathe-reviewer
+# Lathe ships as a release (release-please, then GitHub Releases); nothing goes live through hoist.
+go_live: release
+merge: squash
+# The local checks run in the merge queue's capped Kubernetes Job, which signs the result; the agents' shared gateway
+# never runs them.
+checks_run_in: cluster
+setup: scripts/ci.sh --only "Node 26" --only Install
+checks:
+  - id: commits
+    run: scripts/ci.sh --only Commits
+    timeout: 2m
+  - id: lathe-types
+    run: scripts/ci.sh --only "Lathe types"
+    timeout: 10m
+  - id: app-types
+    run: scripts/ci.sh --only "App types"
+    timeout: 10m
+  - id: desktop-types
+    run: scripts/ci.sh --only "Desktop types"
+    timeout: 10m
+  - id: tool-library-types
+    run: scripts/ci.sh --only "Tool Library types"
+    timeout: 10m
+  - id: knip
+    run: scripts/ci.sh --only Knip
+    timeout: 10m
+  - id: lathe-tests
+    run: scripts/ci.sh --only "Lathe tests"
+    timeout: 40m
+  - id: app-tests
+    run: scripts/ci.sh --only "App tests"
+    timeout: 20m
+  - id: desktop-tests
+    run: scripts/ci.sh --only "Desktop tests"
+    timeout: 10m
+  - id: tool-library-tests
+    run: scripts/ci.sh --only "Tool Library tests"
+    timeout: 10m
+  - id: lathe-check
+    run: scripts/ci.sh --only "lathe check"
+    timeout: 10m
+# The browser batch (stability, accessibility and phone suites). It never gates and never runs per batch.
+e2e:
+  run: scripts/ci.sh --browser
+  workflow: .github/workflows/e2e.yml
+  job: e2e
+  runs: [nightly, release, manual]
+nightly:
+  workflow: .github/workflows/nightly.yml
+cluster:
+  image: node:26-bookworm
+  cpu: "4"
+  memory: 8Gi

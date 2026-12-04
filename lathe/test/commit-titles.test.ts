@@ -1,14 +1,16 @@
-// LA-STD-ENGINEERING-R01 (the commit-msg hook and lathe/scripts/check-commits.ts, LA-CHK-TOOL01): each change lands on main as one squash commit whose title carries a Conventional Commits
-// type, checked by lathe/scripts/check-commits.ts. Its rule on titles, its two entry points (--title, as scripts/ci.sh and
-// the PR title check pass it, and --message-file), and the commit-msg hook in a temporary git repo made here, which
-// gets its author from the environment, reads no machine git config and sets core.hooksPath in its own config only.
+// LA-STD-ENGINEERING-R01 (the commit-msg hook and lathe/scripts/check-commits.ts, LA-CHK-TOOL01): each change is made
+// on its work item's branch, wi/<id>, whose every commit names that work item and is signed off, and lands on main as
+// one squash commit whose title carries a Conventional Commits type. Its rules on titles, branches and
+// commits, its entry points (--title, as scripts/ci.sh passes it, --message-file, --branch and --range), and the
+// commit-msg hook and a branch's commits in temporary git repos made here, which get their author from the environment,
+// read no machine git config and set core.hooksPath in their own config only.
 import { spawnSync } from 'node:child_process';
 import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, describe, expect, it } from 'vitest';
-import { messageTitle, titleProblem } from '../scripts/check-commits.ts';
+import { branchProblem, commitProblems, isWorkItemId, messageTitle, messageTrailers, titleProblem } from '../scripts/check-commits.ts';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const SCRIPT = path.join(REPO, 'lathe', 'scripts', 'check-commits.ts');
@@ -99,5 +101,66 @@ describe('LA-STD-ENGINEERING-R01-T01 the squash commit a change lands on main wi
     expect(git(repo, 'commit', '--quiet', '--allow-empty', '-m', 'Squash work').status).not.toBe(0);
     expect(git(repo, 'commit', '--quiet', '--allow-empty', '-m', 'test(graph): squash work\n\n* Stability: a free-form branch commit').status).toBe(0);
     expect(git(repo, 'log', '--format=%s', 'main').stdout).toBe('test(graph): squash work\nbuild: add the check\n');
+  });
+});
+
+describe('LA-STD-ENGINEERING-R01-T02 a work item\'s branch is wi/<id>, and each of its commits names the work item and is signed off', () => {
+  const ID = '01a23f60-1111-7aaa-8bbb-0123456789ab';
+  const OTHER = '01a23f61-2222-7ccc-8ddd-0123456789cd';
+  const AUTHOR = 'Owner <owner@example.com>';
+  const signed = (body: string) => ({ sha: 'abc', author: AUTHOR, message: `fix: a thing\n\n${body}\n` });
+
+  it('knows a full work item ID of any UUID version, lowercase, and nothing shorter or longer', () => {
+    expect(isWorkItemId(ID)).toBe(true);
+    expect(isWorkItemId('01a23f49-2daa-4117-9596-28183256d288')).toBe(true);
+    for (const id of [ID.toUpperCase(), ID.slice(1), `${ID}0`, ID.replace(/-/g, ''), '01a23f60', 'TASK-COST', '']) expect(isWorkItemId(id), id).toBe(false);
+  });
+
+  it('passes the branch wi/<id> alone, and refuses a slug, another prefix, a short ID or no ID', () => {
+    expect(branchProblem(`wi/${ID}`)).toBeNull();
+    for (const branch of [`wi/${ID}-dark-mode`, `${ID}`, `feat/${ID}`, 'wi/01a23f60', `wi/${ID.toUpperCase()}`, 'ci/work-item-lifecycle']) {
+      expect(branchProblem(branch), branch).toMatch(/wi\/<work item id>/);
+    }
+  });
+
+  it('reads trailers from the last paragraph only, past the comments git strips, and none from a title alone', () => {
+    expect(messageTrailers(`fix: a\n\nThe body.\n\nWork-Item: ${ID}\nSigned-off-by: ${AUTHOR}\n# a comment\n`)).toEqual([
+      { key: 'Work-Item', value: ID },
+      { key: 'Signed-off-by', value: AUTHOR },
+    ]);
+    expect(messageTrailers(`Work-Item: ${ID}`)).toEqual([]);
+    expect(messageTrailers(`fix: a\n\nWork-Item: ${ID}\n\nThe body comes last.`)).toEqual([]);
+  });
+
+  it('passes a commit naming its work items with its author\'s sign-off, the key in any case, and names each thing a commit lacks', () => {
+    expect(commitProblems(signed(`Work-Item: ${ID}\nSigned-off-by: ${AUTHOR}`))).toEqual([]);
+    expect(commitProblems(signed(`work-item: ${ID}\nSigned-off-by: ${AUTHOR}`))).toEqual([]);
+    expect(commitProblems(signed(`Work-Item: ${ID}\nWork-Item: ${OTHER}\nSigned-off-by: ${AUTHOR}`))).toEqual([]);
+    expect(commitProblems(signed(`Signed-off-by: ${AUTHOR}`))).toEqual(["no 'Work-Item: <id>' trailer"]);
+    expect(commitProblems(signed(`Work item: ${ID}\nSigned-off-by: ${AUTHOR}`))).toEqual(["no 'Work-Item: <id>' trailer"]);
+    expect(commitProblems(signed(`Work-Item: ${ID}`))).toEqual([`no 'Signed-off-by: ${AUTHOR}'`]);
+    expect(commitProblems(signed(`Work-Item: ${ID}\nSigned-off-by: Someone Else <else@example.com>`))).toEqual([`no 'Signed-off-by: ${AUTHOR}'`]);
+    expect(commitProblems(signed(`Work-Item: 01a23f60\nSigned-off-by: ${AUTHOR}`))[0]).toMatch(/is not a full work item ID/);
+    expect(commitProblems({ sha: 'abc', author: AUTHOR, message: 'fix: a title alone\n' })).toHaveLength(2);
+  });
+
+  it('--branch and --range check a branch in a git repo, leaving out main\'s commits and merges', () => {
+    const repo = temp();
+    expect(git(repo, 'init', '--quiet', '--initial-branch=main').status).toBe(0);
+    expect(git(repo, 'commit', '--quiet', '--allow-empty', '-m', 'build: start').status).toBe(0);
+    expect(git(repo, 'switch', '--quiet', '-c', `wi/${ID}`).status).toBe(0);
+    expect(git(repo, 'commit', '--quiet', '--allow-empty', '-s', '--trailer', `Work-Item: ${ID}`, '-m', 'Stability: free-form').status).toBe(0);
+    expect(check(repo, '--branch', `wi/${ID}`).status).toBe(0);
+    expect(check(repo, '--branch', 'work').status).toBe(1);
+    const passed = check(repo, '--range', `main...wi/${ID}`);
+    expect(passed.status, passed.stderr).toBe(0);
+    expect(passed.stdout).toContain('All 1 commits');
+
+    expect(git(repo, 'commit', '--quiet', '--allow-empty', '--trailer', `Work-Item: ${ID}`, '-m', 'unsigned').status).toBe(0);
+    const refused = check(repo, '--range', 'main...HEAD');
+    expect(refused.status).toBe(1);
+    expect(refused.stderr).toContain("unsigned: no 'Signed-off-by: Owner <owner@example.com>'");
+    expect(refused.stderr).toContain('1 of 2 commits refused');
+    expect(check(repo, '--range', 'main...nowhere').status).toBe(2);
   });
 });

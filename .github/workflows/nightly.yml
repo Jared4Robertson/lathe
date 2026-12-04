@@ -1,0 +1,68 @@
+# The nightly full run, at 03:17 UTC and by hand, on main, trusting nothing: every local check (scripts/ci.sh) and the
+# browser batch (e2e.yml). scripts/report-drift.sh then compares the local checks' outcome with the signed pass for main's
+# head, and the run fails on drift (a local check fails here though a pass was signed for this tree, or main's head has
+# no signed pass), with the verdict in the run's summary; the merge queue sees the failed run and tells the owner on
+# duty. A failed browser batch fails its own job too; it is never drift and never a gate.
+# ci-result.md and the logs are kept as an artifact (the browser batch keeps its own).
+# Uses no secret: only the schedule or a run by hand starts it. It reads the signed pass with the job's GitHub OIDC
+# token (id-token: write) and verifies it offline against the signers' published public keys.
+name: nightly
+
+on:
+  schedule:
+    - cron: '17 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly
+  cancel-in-progress: false
+
+jobs:
+  checks:
+    # The comparison is with main's signed pass: a run by hand on another branch does nothing.
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      # actions/checkout v7.0.1, pinned by commit.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      # actions/setup-node v7.1.0, pinned by commit.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: |
+            lathe/package-lock.json
+            app/package-lock.json
+            desktop/package-lock.json
+            examples/tool-library/package-lock.json
+      - id: gate
+        continue-on-error: true
+        run: scripts/ci.sh
+      - if: always()
+        run: cat ci-result.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Drift
+        run: scripts/report-drift.sh
+        env:
+          GATE_OUTCOME: ${{ steps.gate.outcome }}
+      # actions/upload-artifact v7.0.2, pinned by commit.
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: nightly-checks
+          retention-days: 14
+          if-no-files-found: ignore
+          path: |
+            ci-result.md
+            ci-logs/
+
+  e2e:
+    if: github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/e2e.yml
