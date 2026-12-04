@@ -1,0 +1,37 @@
+# Safety valves: the changes that must keep the reviewer's pass (lathe-reviewer) even if Lathe's review is ever relaxed
+# (sdlc.yaml's review: skip). Lathe reviews every change today, so this list records what must stay reviewed: what a
+# change must never weaken in itself: the local checks agents run and record before review or merge, and the nightly
+# full run that backs them up. The work item lifecycle's settings
+# contract makes sdlc.yaml a valve path in every repo ("sdlc.yaml is always a safety-valve path").
+# Nothing enforces this list yet: the merge queue reads only a repo's .github/queue.yml, which Lathe does not have, and
+# never this file. Its planned backstop would treat sdlc.yaml, .github/queue.yml, this file and CODEOWNERS as valve
+# paths whatever a list says; when Lathe joins the merge queue, its queue.yml mirrors this list.
+# Same format as the work tracker's own list.
+#
+# [paths]   a changed path (added, changed, deleted or renamed away) that starts with a line ending in "/", equals a
+#           line, or matches a line with * or ? (shell pattern on the whole path; * also matches /).
+
+[paths]
+# The lifecycle's settings: the local checks, where they run, the reviewer
+sdlc.yaml
+# The nightly full run, the browser batch and release-please; who owns what
+.github/workflows/
+.github/CODEOWNERS
+# The one definition of every local check (it enforces Node 26 itself)
+scripts/ci.sh
+# The Node version the nightly and e2e workflows install
+.nvmrc
+# What each check installs and covers, in every package, new ones included: scripts and locked dependencies, Knip's
+# ignores, the type checks' strictness and files, the tests vitest runs, and lathe check's settings (strictness and the
+# accepted warnings count)
+*package.json
+*package-lock.json
+*knip.json
+*tsconfig*.json
+*vitest.config.ts
+*vite.config.ts
+*lathe.config.json
+# The work item, sign-off and title checks
+lathe/scripts/check-commits.ts
+# This list
+tooling/valve-paths.txt
