@@ -17,7 +17,7 @@
     "test:perf": "playwright test -c perf/playwright.config.ts && npm --prefix ../lathe run test:perf"
   },
   "dependencies": {
-    "dompurify": "^3.4.17",
+    "dompurify": "^3.5.0",
     "elkjs": "^0.12.0",
     "marked": "^18.1.1",
     "react": "^19.3.1",
